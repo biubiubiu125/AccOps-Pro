@@ -1,0 +1,31 @@
+# macOS
+.DS_Store
+
+# Environment
+.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local runtime artifacts
+backend/.automation_logs/
+backend/.browser_profiles/
+backend/.venv/
+backend/.env
+backend/.playwright-cli/
+backend/.tags-verify*.png
+backend/.verification_*.png
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Tooling
+.omx/
