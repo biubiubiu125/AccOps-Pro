@@ -139,7 +139,18 @@ def solve_captcha_if_present(page) -> bool:
         try:
             cap_input = None
             for sel in ('input[name="ca"]', '#ca', 'input[aria-label*="Type the text" i]', 'input[placeholder*="Type the text" i]'):
-                cap_input = safe_ele(page, sel, timeout=1)
+                try:
+                    cands = page.eles(sel, timeout=1) or []
+                except Exception:
+                    cands = []
+                for cand in cands:
+                    try:
+                        w, h = cand.rect.size
+                        if w > 20 and h > 5:
+                            cap_input = cand
+                            break
+                    except Exception:
+                        continue
                 if cap_input:
                     break
             if cap_input:

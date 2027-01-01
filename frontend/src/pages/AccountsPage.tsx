@@ -120,9 +120,9 @@ const AccountsPage: React.FC = () => {
   // 跨页保留选中账号的完整信息（解决后端分页导致 accounts 只含当前页的问题）
   const [selectedAccountsMap, setSelectedAccountsMap] = useState<Map<number, Account>>(() => new Map());
 
-  // 批量登录队列 (并发上限 20, 完成一个补一个)
+  // 批量登录队列 (并发上限 50, 完成一个补一个)
   const [batchLoginProgress, setBatchLoginProgress] = useState<{ done: number; total: number; success: number; fail: number } | null>(null);
-  const batchQueueRef = useRef<{ queue: Account[]; active: Set<number>; total: number; done: number; success: number; fail: number } | null>(null);
+  const batchQueueRef = useRef<{ queue: Account[]; active: Set<number>; startedAt: Map<number, number>; total: number; done: number; success: number; fail: number } | null>(null);
 
   // 批量标签
   const [batchTagVisible, setBatchTagVisible] = useState(false);
@@ -197,7 +197,16 @@ const AccountsPage: React.FC = () => {
   // 有账号登录中时每 5 秒自动刷新状态 (刷新页面后也能跟上进度)
   useEffect(() => {
     if (!batchLoginProgress && !accounts.some((a) => a.login_status === 'logging')) return;
-    const timer = setInterval(() => { void loadAccounts(); void loadBrowserStatus(); }, 5000);
+    const timer = setInterval(() => {
+      void loadAccounts(); void loadBrowserStatus();
+      const batch = batchQueueRef.current;
+      if (batch) {
+        const now = Date.now();
+        for (const [id, t] of [...batch.startedAt]) {
+          if (now - t > 8 * 60 * 1000) { msg.warning(`账号 #${id} 登录超过8分钟未返回, 按失败跳过`); advanceBatchQueue(id, false); }
+        }
+      }
+    }, 5000);
     return () => clearInterval(timer);
   }, [accounts, batchLoginProgress, loadAccounts, loadBrowserStatus]);
 
@@ -271,9 +280,9 @@ const AccountsPage: React.FC = () => {
   const pumpBatchQueue = () => {
     const batch = batchQueueRef.current;
     if (!batch) return;
-    while (batch.active.size < 20 && batch.queue.length > 0) {
+    while (batch.active.size < 50 && batch.queue.length > 0) {
       const record = batch.queue.shift()!;
-      batch.active.add(record.id);
+      batch.active.add(record.id); batch.startedAt.set(record.id, Date.now());
       void handleLaunchAndLogin(record).then((launched) => {
         if (!launched) advanceBatchQueue(record.id, false);
       });
@@ -291,7 +300,7 @@ const AccountsPage: React.FC = () => {
   const advanceBatchQueue = (accountId: number, success: boolean) => {
     const batch = batchQueueRef.current;
     if (!batch || !batch.active.has(accountId)) return;
-    batch.active.delete(accountId);
+    batch.active.delete(accountId); batch.startedAt.delete(accountId);
     batch.done += 1;
     if (success) batch.success += 1; else batch.fail += 1;
     pumpBatchQueue();
@@ -301,8 +310,8 @@ const AccountsPage: React.FC = () => {
     const selected = getSelectedAccounts();
     if (selected.length === 0) { msg.warning('请先勾选账号'); return; }
     if (batchQueueRef.current) { msg.warning('批量登录正在进行中'); return; }
-    batchQueueRef.current = { queue: [...selected], active: new Set(), total: selected.length, done: 0, success: 0, fail: 0 };
-    msg.info(`开始批量登录 ${selected.length} 个账号 (并发 20)`);
+    batchQueueRef.current = { queue: [...selected], active: new Set(), startedAt: new Map(), total: selected.length, done: 0, success: 0, fail: 0 };
+    msg.info(`开始批量登录 ${selected.length} 个账号 (并发 50)`);
     pumpBatchQueue();
   };
 
@@ -848,7 +857,7 @@ const AccountsPage: React.FC = () => {
           pageSize={pageSize}
           total={total}
           showSizeChanger
-          pageSizeOptions={['10', '20', '50', '100']}
+          pageSizeOptions={['10', '20', '50', '100', '500', '1000']}
           showTotal={(t) => `共 ${t} 个账号`}
           onChange={(p, ps) => { setCurrentPage(p); setPageSize(ps); }}
           size="small"
