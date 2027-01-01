@@ -652,6 +652,42 @@ function SettingsPage() {
         </div>
       </Card>
 
+      {/* 家庭组与巡检 */}
+      <Card style={{ marginTop: 16 }} title="家庭组与巡检">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <div>
+            <Text strong style={{ fontSize: 15 }}>拉组后自动取 RT</Text>
+            <Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
+              成员拉入家庭组后自动 OAuth 获取 Antigravity 凭证 (失败单独标记, 不影响拉组)
+            </Paragraph>
+          </div>
+          <Switch
+            checked={settings?.auto_rt_enabled ?? true}
+            loading={saving}
+            aria-label="拉组后自动取RT"
+            onChange={(checked) => void updateSetting('auto_rt_enabled', checked, checked ? '自动取RT已开启' : '自动取RT已关闭')}
+          />
+        </div>
+        <Divider style={{ margin: '12px 0' }} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <Text strong style={{ fontSize: 15 }}>定期健康巡检</Text>
+            <Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
+              每 6 小时用保存的 cookies 查成员存活/订阅/cookies, 不自动重登; 关闭时可在账号页手动巡检
+            </Paragraph>
+          </div>
+          <Switch
+            checked={settings?.health_auto_enabled ?? false}
+            loading={saving}
+            aria-label="定期健康巡检"
+            onChange={(checked) => void updateSetting('health_auto_enabled', checked, checked ? '定期巡检已开启' : '定期巡检已关闭')}
+          />
+        </div>
+        <Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
+          数据库每日自动备份到服务器 backend/backups/, 保留 7 天。
+        </Paragraph>
+      </Card>
+
       {/* 存储清理 */}
       <StorageStatsCard />
     </div>

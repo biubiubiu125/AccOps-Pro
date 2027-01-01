@@ -29,3 +29,37 @@ export const removeAccountFromGroup = (accountId: number) =>
 
 export const setMainAccount = (groupId: number, accountId: number) =>
   client.put<{ message: string }>(`${API_PREFIX}/groups/${groupId}/main-account/${accountId}`);
+
+export interface GroupSummary {
+  group_count: number; mother_count: number; member_count: number;
+  free_seats: number; white_count: number; white_logged_in: number;
+}
+
+export const getGroupSummary = () =>
+  client.get<GroupSummary>(`${API_PREFIX}/groups/summary`);
+
+export interface PullResult {
+  group_id: number; remaining_before: number;
+  blocked: { id: number; email: string; reason: string }[];
+  results: { id: number; email: string; success: boolean; stage: string; error: string }[];
+  rt_results: { id: number; email?: string; success: boolean; error: string }[];
+  success_count: number; fail_count: number;
+}
+
+export const pullToGroup = (groupId: number, accountIds: number[], autoRt?: boolean) =>
+  client.post<PullResult>(`${API_PREFIX}/groups/${groupId}/pull`, {
+    account_ids: accountIds, auto_rt: autoRt ?? null,
+  });
+
+export const replaceGroupMember = (groupId: number, oldAccountId: number, newAccountId: number) =>
+  client.post<PullResult>(`${API_PREFIX}/groups/${groupId}/replace-member`, {
+    old_account_id: oldAccountId, new_account_id: newAccountId, auto_rt: null,
+  });
+
+export const migrateGroupMembers = (groupId: number, targetGroupId: number, accountIds?: number[]) =>
+  client.post<PullResult>(`${API_PREFIX}/groups/${groupId}/migrate-members`, {
+    target_group_id: targetGroupId, account_ids: accountIds ?? null, auto_rt: null,
+  });
+
+export const getGroupOperationLogs = (groupId: number) =>
+  client.get<{ logs: import('@/types').OperationLog[] }>(`${API_PREFIX}/groups/${groupId}/operation-logs`);

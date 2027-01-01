@@ -40,6 +40,8 @@ KEYS: dict[str, ConfigKey] = {
     "proxy_username": ConfigKey("proxy_username", "", str),
     "proxy_password": ConfigKey("proxy_password", "", str),
     "yescaptcha_key": ConfigKey("yescaptcha_key", "", str),
+    "auto_rt_enabled": ConfigKey("auto_rt_enabled", "true", bool),
+    "health_auto_enabled": ConfigKey("health_auto_enabled", "false", bool),
 }
 
 _CACHE_TTL_SECONDS = 30.0

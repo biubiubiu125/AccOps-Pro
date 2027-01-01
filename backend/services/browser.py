@@ -301,7 +301,7 @@ class BrowserManager:
         co.set_argument("--disable-blink-features=AutomationControlled")
         co.set_argument("--no-first-run")
         co.set_argument("--disable-infobars")
-        co.set_argument("--window-size=1920,1080")
+        co.set_argument("--window-size=1366,768")
         try:
             co.remove_argument("--enable-automation")
         except Exception:

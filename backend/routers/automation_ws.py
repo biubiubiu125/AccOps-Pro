@@ -322,7 +322,7 @@ async def automation_websocket(ws: WebSocket):
 
                 if dr and dr.success:
                     sync_group_from_discover(account_id, dr)
-                    save_subscription_status(account_id, dr.subscription_status, dr.subscription_expiry)
+                    save_subscription_status(account_id, dr.subscription_status, dr.subscription_expiry, getattr(dr, "subscription_tier", ""))
                 await ws.send_json({
                     "type": "result",
                     "success": dr.success if dr else False,

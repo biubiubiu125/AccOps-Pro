@@ -130,7 +130,7 @@ class AutomationRouterHelperTests(unittest.IsolatedAsyncioTestCase):
             )
 
         discover_mock.assert_called_once()
-        save_subscription_mock.assert_called_once_with(7, "ultra", "Mar 23, 2026")
+        save_subscription_mock.assert_called_once_with(7, "ultra", "Mar 23, 2026", "")
 
     async def test_automation_websocket_sends_result_message_after_login_success(self) -> None:
         token = create_access_token({"sub": "user"})

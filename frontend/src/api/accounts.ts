@@ -10,6 +10,8 @@ export interface GetAccountsParams {
   sortBy?: string;
   sortOrder?: string;
   tagIds?: number[];
+  role?: string;
+  loginStatus?: string;
 }
 
 export const getAccounts = ({
@@ -20,6 +22,8 @@ export const getAccounts = ({
   sortBy = 'created_at',
   sortOrder = 'desc',
   tagIds,
+  role,
+  loginStatus,
 }: GetAccountsParams = {}) => {
   const params = new URLSearchParams();
   if (search) params.append('search', search);
@@ -28,6 +32,8 @@ export const getAccounts = ({
   if (ownerOnly) params.append('owner_only', 'true');
   params.append('sort_by', sortBy);
   params.append('sort_order', sortOrder);
+  if (role) params.append('role', role);
+  if (loginStatus) params.append('login_status', loginStatus);
   if (tagIds && tagIds.length > 0) {
     params.append('tag_ids', tagIds.join(','));
   }
@@ -54,11 +60,31 @@ export interface ImportResult {
   success: number;
   skipped: number;
   failed: number;
-  details: { email?: string; line?: string; status: string; reason?: string; id?: number }[];
+  details: { email?: string; line?: string; line_no?: number; status: string; reason?: string; id?: number }[];
 }
 
-export const importAccounts = (text: string, notes?: string) =>
-  client.post<ImportResult>(`${API_PREFIX}/accounts/import`, { text, notes });
+export const importAccounts = (text: string, notes?: string, role?: string) =>
+  client.post<ImportResult>(`${API_PREFIX}/accounts/import`, { text, notes, role: role || '' });
+
+export const batchUpdateRole = (accountIds: number[], role: string) =>
+  client.post<{ message: string; count: number }>(`${API_PREFIX}/accounts/batch-role`, {
+    account_ids: accountIds, role,
+  });
+
+export interface ExportRtResult {
+  format: string; content: string; exported: number;
+  skipped: number; skipped_emails: string[]; filename: string;
+}
+
+export const exportRt = (data: { format: string; account_ids?: number[]; group_id?: number; role?: string }) =>
+  client.post<ExportRtResult>(`${API_PREFIX}/accounts/export-rt`, data);
+
+export const healthCheck = (accountIds?: number[]) =>
+  client.post<{ total: number; ok: number; cookies_expired: number; invalid: number; error: number }>(
+    `${API_PREFIX}/accounts/health-check`, { account_ids: accountIds ?? null });
+
+export const getAccountOperationLogs = (accountId: number) =>
+  client.get<{ logs: import('@/types').OperationLog[] }>(`${API_PREFIX}/accounts/${accountId}/operation-logs`);
 
 export const getAvailableAccounts = (search?: string) => {
   const params = new URLSearchParams();

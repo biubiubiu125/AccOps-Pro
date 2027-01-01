@@ -18,6 +18,8 @@ export interface Settings {
   proxy_username: string;
   proxy_password: string;
   yescaptcha_key: string;
+  auto_rt_enabled: boolean;
+  health_auto_enabled: boolean;
 }
 
 /** 获取系统设置 */

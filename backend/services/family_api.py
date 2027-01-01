@@ -110,6 +110,33 @@ def extract_tokens(html: str) -> dict[str, str]:
 
 # ── 核心 API 类 ───────────────────────────────────────────
 
+def parse_subscription_html(html: str) -> dict:
+    """从订阅页 HTML 解析等级。计划名含 AI Ultra/AI Pro; 30TB 判 Ultra 20x, 其余 Ultra 判 5x。"""
+    status, tier, title, renew_date = "free", "free", "", ""
+    m = re.search(r'class="SeZS9d"[^>]*>([^<]*AI (?:Ultra|Pro)[^<]*)<', html)
+    plan = m.group(1).strip() if m else ""
+    if "AI Ultra" in html or "AI Ultra" in plan:
+        status = "ultra"
+        title = plan or "Google One AI Ultra"
+        # 20x 特征: 30 TB 存储 (计划名或页面容量文案); 其余 Ultra 按 5x
+        tier = "ultra_20x" if re.search(r"30\s*TB", html) else "ultra_5x"
+    elif "AI Pro" in html or "AI Pro" in plan:
+        status = "pro"
+        tier = "pro"
+        title = plan or "Google AI Pro"
+    if status != "free":
+        m = re.search(r'Renews on ([A-Za-z]+ \d{1,2}, \d{4})', html)
+        if m:
+            from datetime import datetime as _dt
+            try:
+                d = _dt.strptime(m.group(1), "%b %d, %Y")
+                renew_date = f"{d.year}年{d.month}月{d.day}日"
+            except ValueError:
+                renew_date = m.group(1)
+    return {"status": status, "tier": tier, "title": title, "renew_date": renew_date}
+
+
+
 
 class FamilyAPI:
     """Google Family Group 纯 HTTP API
@@ -209,42 +236,20 @@ class FamilyAPI:
         }
 
     def query_subscription(self) -> dict:
-        """查询账号订阅状态 (免费/Ultra)
+        """查询账号订阅等级 (Free/Pro/Ultra 5x/Ultra 20x)
 
         访问 https://myaccount.google.com/subscriptions 页面并解析 HTML。
-        页面为服务端渲染, 无 batchexecute RPC。
-
-        返回: {'status': 'free'|'ultra', 'title': '订阅名称'}
+        返回: {'status': 'free'|'pro'|'ultra', 'tier': 'free'|'pro'|'ultra_5x'|'ultra_20x',
+               'title': '订阅名称', 'renew_date': '续期日'}
+        status 保持旧兼容值; tier 为四档细化。
         """
         try:
             resp = self.client.get(f"{BASE_URL}/subscriptions")
             resp.raise_for_status()
         except Exception as e:
             logger.warning(f"[subscription] 获取订阅页面失败: {e}")
-            return {"status": "free", "title": ""}
-
-        html = resp.text
-        status = "free"
-        title = ""
-        renew_date = ""
-
-        # Ultra 特征: 页面含 "AI Ultra"
-        if "AI Ultra" in html:
-            status = "ultra"
-            # 提取具体计划名, 如 "Google AI Ultra (30 TB)"
-            m = re.search(r'class="SeZS9d"[^>]*>([^<]*AI Ultra[^<]*)<', html)
-            title = m.group(1).strip() if m else "Google One AI Ultra"
-            # 提取续期日期, 如 "Renews on Mar 23, 2026" → "2026年3月23日"
-            m = re.search(r'Renews on ([A-Za-z]+ \d{1,2}, \d{4})', html)
-            if m:
-                from datetime import datetime as _dt
-                try:
-                    d = _dt.strptime(m.group(1), "%b %d, %Y")
-                    renew_date = f"{d.year}年{d.month}月{d.day}日"
-                except ValueError:
-                    renew_date = m.group(1)
-
-        return {"status": status, "title": title, "renew_date": renew_date}
+            return {"status": "free", "tier": "free", "title": "", "renew_date": ""}
+        return parse_subscription_html(resp.text)
 
     def query_members(self) -> dict:
         """查询成员列表 (V2esPe)

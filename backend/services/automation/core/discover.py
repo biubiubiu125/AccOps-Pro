@@ -49,10 +49,12 @@ def _discover_from_cookies(cookies: dict, proxy_url: str | None = None) -> Famil
 
             sub_status = ""
             sub_expiry = ""
+            sub_tier = ""
             try:
                 sub_info = api.query_subscription()
                 sub_status = sub_info.get("status", "free")
                 sub_expiry = sub_info.get("renew_date", "")
+                sub_tier = sub_info.get("tier", "")
             except Exception as e:
                 logger.warning(f"[discover] 查询订阅状态失败: {e}")
 
@@ -61,6 +63,7 @@ def _discover_from_cookies(cookies: dict, proxy_url: str | None = None) -> Famil
                     success=True, has_group=False, message="无家庭组",
                     subscription_status=sub_status,
                     subscription_expiry=sub_expiry,
+                    subscription_tier=sub_tier,
                 )
 
             role = "manager" if members_info["is_admin"] else "member"
@@ -75,6 +78,7 @@ def _discover_from_cookies(cookies: dict, proxy_url: str | None = None) -> Famil
                 message=f"家庭组: {role}, {members_info['member_count']} 成员",
                 subscription_status=sub_status,
                 subscription_expiry=sub_expiry,
+                subscription_tier=sub_tier,
             )
     except TokenError:
         return FamilyDiscoverResult(

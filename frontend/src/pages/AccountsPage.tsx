@@ -41,7 +41,14 @@ import {
   markAccountUnusable,
   clearAccountStatus,
   batchUpdateTags,
+  batchUpdateRole,
+  exportRt,
+  getGroupList,
+  healthCheck,
+  pullToGroup,
 } from '@/api';
+import type { Group } from '@/types';
+import { downloadTextFile, tierLabel } from '@/utils/subscription';
 import { createAccountTableColumns, SELECTION_COLUMN_WIDTH } from '@/features/accountsTableColumns';
 import { createDefaultBrowserProfile } from '@/features/browser/browserProfileDefaults';
 import {
@@ -78,6 +85,20 @@ const AccountsPage: React.FC = () => {
   const [tagModalVisible, setTagModalVisible] = useState(false);
   const [masked, setMasked] = useState(false);
   const [ownerOnly, setOwnerOnly] = useState(false);
+  const [roleFilter, setRoleFilter] = useState('');
+  const [loginFilter, setLoginFilter] = useState('');
+  const [importRole, setImportRole] = useState('');
+  const [importReport, setImportReport] = useState<string[]>([]);
+  const [pullVisible, setPullVisible] = useState(false);
+  const [pullGroups, setPullGroups] = useState<Group[]>([]);
+  const [pullGroupId, setPullGroupId] = useState<number | undefined>(undefined);
+  const [pullCount, setPullCount] = useState(5);
+  const [pullAutoRt, setPullAutoRt] = useState(true);
+  const [pullLoading, setPullLoading] = useState(false);
+  const [exportRtVisible, setExportRtVisible] = useState(false);
+  const [exportRtFormat, setExportRtFormat] = useState('email_rt');
+  const [exportRtScope, setExportRtScope] = useState('selected');
+  const [healthLoading, setHealthLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -136,6 +157,8 @@ const AccountsPage: React.FC = () => {
         sortBy: sortField,
         sortOrder,
         tagIds: tagFilter,
+        role: roleFilter || undefined,
+        loginStatus: loginFilter || undefined,
       });
       setAccounts(data.accounts);
       setTotal(data.total);
@@ -144,7 +167,7 @@ const AccountsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, msg, ownerOnly, pageSize, searchText, sortField, sortOrder, tagFilter]);
+  }, [currentPage, loginFilter, msg, ownerOnly, pageSize, roleFilter, searchText, sortField, sortOrder, tagFilter]);
 
   const loadTags = useCallback(async () => {
     try {
@@ -455,6 +478,69 @@ const AccountsPage: React.FC = () => {
     }
   };
 
+  const handleBatchRole = async (role: string) => {
+    const ids = selectedRowKeys.map(Number);
+    if (ids.length === 0) { msg.warning('请先勾选账号'); return; }
+    try {
+      const { data } = await batchUpdateRole(ids, role);
+      msg.success(data.message);
+      void loadAccounts();
+    } catch (error: unknown) { msg.error(getErrorMessage(error, '改角色失败')); }
+  };
+
+  const openPullModal = async () => {
+    if (selectedRowKeys.length === 0) { msg.warning('请先勾选白号'); return; }
+    try {
+      const { data } = await getGroupList();
+      setPullGroups(data.groups);
+      setPullCount(Math.min(selectedRowKeys.length, 5));
+      setPullVisible(true);
+    } catch { msg.error('加载家庭组失败'); }
+  };
+
+  const handlePull = async () => {
+    if (!pullGroupId) { msg.warning('请选择目标家庭组'); return; }
+    const ids = selectedRowKeys.map(Number).slice(0, Math.max(pullCount, 1));
+    setPullLoading(true);
+    try {
+      const { data } = await pullToGroup(pullGroupId, ids, pullAutoRt);
+      const lines = [
+        `拉组成功 ${data.success_count} / 失败 ${data.fail_count}`,
+        ...data.blocked.map((b) => `拦截 ${b.email}: ${b.reason}`),
+        ...data.results.filter((r) => !r.success).map((r) => `失败 ${r.email} (${r.stage}): ${r.error}`),
+        ...data.rt_results.map((r) => r.success ? `RT✓ ${r.email || r.id}` : `取RT失败 ${r.email || r.id}: ${r.error}`),
+      ];
+      Modal.info({ title: '拉入家庭组结果', content: <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{lines.join('\n')}</pre>, width: 640 });
+      setPullVisible(false);
+      void loadAccounts();
+    } catch (error: unknown) { msg.error(getErrorMessage(error, '拉组失败')); }
+    finally { setPullLoading(false); }
+  };
+
+  const handleExportRt = async () => {
+    try {
+      const payload = exportRtScope === 'selected'
+        ? { format: exportRtFormat, account_ids: selectedRowKeys.map(Number) }
+        : { format: exportRtFormat, role: exportRtScope };
+      if (exportRtScope === 'selected' && selectedRowKeys.length === 0) { msg.warning('请先勾选账号'); return; }
+      const { data } = await exportRt(payload);
+      if (data.exported > 0) downloadTextFile(data.filename, data.content);
+      msg[data.exported > 0 ? 'success' : 'warning'](`已导出 ${data.exported} 条 RT, 跳过无RT ${data.skipped} 条`);
+      setExportRtVisible(false);
+    } catch (error: unknown) { msg.error(getErrorMessage(error, '导出RT失败')); }
+  };
+
+  const handleHealthCheck = async () => {
+    setHealthLoading(true);
+    try {
+      const ids = selectedRowKeys.length > 0 ? selectedRowKeys.map(Number) : undefined;
+      const { data } = await healthCheck(ids);
+      msg.success(`巡检 ${data.total} 个: 正常 ${data.ok}, cookies过期 ${data.cookies_expired}, 失效 ${data.invalid}, 异常 ${data.error}`);
+      void loadAccounts();
+    } catch (error: unknown) { msg.error(getErrorMessage(error, '巡检失败')); }
+    finally { setHealthLoading(false); }
+  };
+
   const handleTableChange = (
     _pagination: TablePaginationConfig,
     _filters: Record<string, FilterValue | null>,
@@ -476,14 +562,15 @@ const AccountsPage: React.FC = () => {
     if (!importText.trim()) { msg.warning('请输入要导入的账号信息'); return; }
     setImportLoading(true);
     try {
-      const res = await importAccounts(importText);
+      const res = await importAccounts(importText, undefined, importRole);
       const data = res.data;
+      const bad = (data.details || []).filter((d) => d.status !== 'success')
+        .map((d) => `第${d.line_no ?? '?'}行 ${d.email || ''} ${d.status === 'skipped' ? '跳过' : '失败'}: ${d.reason || ''}`);
+      setImportReport([`成功 ${data.success} / 跳过(重复) ${data.skipped} / 失败 ${data.failed}`, ...bad]);
       if (data.success > 0) msg.success(data.message);
       else if (data.skipped > 0) msg.warning(data.message);
       else msg.error(data.message);
-      if (data.success > 0) {
-        setImportVisible(false); setImportText(''); void loadAccounts();
-      }
+      if (data.success > 0) void loadAccounts();
     } catch (error: unknown) {
       msg.error(getErrorMessage(error, '导入失败'));
     } finally { setImportLoading(false); }
@@ -597,6 +684,30 @@ const AccountsPage: React.FC = () => {
             options={tags.map((t) => ({ label: t.name, value: t.id }))}
             maxTagCount="responsive"
           />
+          <Select
+            placeholder="角色"
+            style={{ width: 110 }}
+            value={roleFilter || undefined}
+            onChange={(v) => { setRoleFilter(v || ''); setCurrentPage(1); }}
+            allowClear
+            options={[
+              { label: '母号', value: 'mother' },
+              { label: '白号', value: 'white' },
+              { label: '成员号', value: 'member' },
+            ]}
+          />
+          <Select
+            placeholder="登录状态"
+            style={{ width: 120 }}
+            value={loginFilter || undefined}
+            onChange={(v) => { setLoginFilter(v || ''); setCurrentPage(1); }}
+            allowClear
+            options={[
+              { label: '已登录', value: 'success' },
+              { label: '登录中', value: 'logging' },
+              { label: '登录失败', value: 'failed' },
+            ]}
+          />
         </Flex>
         <Flex gap={8} align="center">
           <Tooltip title="添加账号">
@@ -662,6 +773,26 @@ const AccountsPage: React.FC = () => {
               {selectedRowKeys.length > 0 ? `标签 ${selectedRowKeys.length}` : null}
             </Button>
           </Tooltip>
+          <Select
+            placeholder="批量改角色"
+            style={{ width: 128 }}
+            value={undefined}
+            disabled={selectedRowKeys.length === 0}
+            onChange={(v: string) => void handleBatchRole(v ?? '')}
+            options={[
+              { label: '设为母号', value: 'mother' },
+              { label: '设为白号', value: 'white' },
+              { label: '设为成员号', value: 'member' },
+              { label: '取消手动标', value: '' },
+            ]}
+          />
+          <Button disabled={selectedRowKeys.length === 0} onClick={() => void openPullModal()}>
+            拉入家庭组{selectedRowKeys.length > 0 ? ` ${selectedRowKeys.length}` : ''}
+          </Button>
+          <Button onClick={() => setExportRtVisible(true)}>导出RT</Button>
+          <Button loading={healthLoading} onClick={() => void handleHealthCheck()}>
+            健康巡检{selectedRowKeys.length > 0 ? ` ${selectedRowKeys.length}` : ''}
+          </Button>
           <Tooltip title={ownerOnly ? '显示全部账号' : '仅显示创建者'}>
             <Button
               type={ownerOnly ? 'primary' : 'text'}
@@ -744,6 +875,20 @@ const AccountsPage: React.FC = () => {
             含 @ → 辅助邮箱 | http(s)开头 → 链接(存备注) | 其他 → 2FA密钥
           </Text>
         </div>
+        <Flex align="center" gap={8} style={{ marginBottom: 12 }}>
+          <Text type="secondary">这批账号角色:</Text>
+          <Select
+            style={{ width: 160 }}
+            value={importRole}
+            onChange={setImportRole}
+            options={[
+              { label: '自动推导', value: '' },
+              { label: '母号', value: 'mother' },
+              { label: '白号', value: 'white' },
+              { label: '成员号', value: 'member' },
+            ]}
+          />
+        </Flex>
         <Input.TextArea
           rows={8}
           placeholder={`支持多种格式，例如：\nemail----密码----辅助邮箱----2FA密钥----短信链接\nemail|密码|辅助邮箱|2FA密钥|国家\nemail----密码----辅助邮箱`}
@@ -758,6 +903,85 @@ const AccountsPage: React.FC = () => {
             </Text>
           </div>
         )}
+        {importReport.length > 0 && (
+          <pre style={{ marginTop: 12, whiteSpace: 'pre-wrap', fontSize: 12, maxHeight: 200, overflow: 'auto' }}>
+            {importReport.join('\n')}
+          </pre>
+        )}
+      </Modal>
+
+      {/* 拉入家庭组弹窗 */}
+      <Modal
+        title={`拉入家庭组 (已选 ${selectedRowKeys.length} 个)`}
+        open={pullVisible}
+        onCancel={() => setPullVisible(false)}
+        onOk={() => void handlePull()}
+        okText="开始拉组"
+        cancelText="取消"
+        confirmLoading={pullLoading}
+        width={560}
+      >
+        <Flex vertical gap={12} style={{ marginTop: 16 }}>
+          <Select
+            placeholder="选择目标家庭组"
+            style={{ width: '100%' }}
+            value={pullGroupId}
+            onChange={setPullGroupId}
+            showSearch
+            optionFilterProp="label"
+            options={pullGroups.map((g) => {
+              const main = (g.accounts || []).find((a) => a.id === g.main_account_id);
+              const occupied = Math.max((g.accounts || []).length, g.member_count || 0);
+              return {
+                value: g.id,
+                label: `${g.main_account_email || g.name} ${main ? tierLabel(main) : ''} 成员 ${occupied}/6 剩余 ${Math.max(6 - occupied, 0)}`,
+              };
+            })}
+          />
+          <Flex align="center" gap={8}>
+            <Text type="secondary">拉入数量(默认拉满5):</Text>
+            <Input type="number" min={1} max={5} style={{ width: 90 }} value={pullCount}
+              onChange={(e) => setPullCount(Number(e.target.value) || 5)} />
+            <Text type="secondary">拉完自动取RT:</Text>
+            <Select style={{ width: 90 }} value={pullAutoRt ? 'on' : 'off'}
+              onChange={(v) => setPullAutoRt(v === 'on')}
+              options={[{ label: '开', value: 'on' }, { label: '关', value: 'off' }]} />
+          </Flex>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            已在其他组/未登录/座位不足的号会被拦截并列出; 临时失败重试2次, 硬失败停下报告。
+          </Text>
+        </Flex>
+      </Modal>
+
+      {/* RT 导出弹窗 */}
+      <Modal
+        title="导出 RT"
+        open={exportRtVisible}
+        onCancel={() => setExportRtVisible(false)}
+        onOk={() => void handleExportRt()}
+        okText="导出"
+        cancelText="取消"
+      >
+        <Flex vertical gap={12} style={{ marginTop: 16 }}>
+          <div>
+            <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>格式</Text>
+            <Radio.Group value={exportRtFormat} onChange={(e) => setExportRtFormat(e.target.value)}>
+              <Radio.Button value="email_rt">邮箱----RT</Radio.Button>
+              <Radio.Button value="json">完整JSON</Radio.Button>
+              <Radio.Button value="rt_only">只RT</Radio.Button>
+            </Radio.Group>
+          </div>
+          <div>
+            <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>范围</Text>
+            <Radio.Group value={exportRtScope} onChange={(e) => setExportRtScope(e.target.value)}>
+              <Radio.Button value="selected">勾选账号</Radio.Button>
+              <Radio.Button value="mother">全部母号</Radio.Button>
+              <Radio.Button value="white">全部白号</Radio.Button>
+              <Radio.Button value="member">全部成员号</Radio.Button>
+            </Radio.Group>
+          </div>
+          <Text type="secondary" style={{ fontSize: 12 }}>没取到 RT 的号跳过并计数。</Text>
+        </Flex>
       </Modal>
 
       <AccountModal

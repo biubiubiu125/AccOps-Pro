@@ -248,7 +248,7 @@ async def discover_family(req: AccountActionRequest, db: Session = Depends(get_d
     if result.success:
         sync_group_from_discover(req.account_id, result)
         # 保存订阅状态
-        save_subscription_status(req.account_id, result.subscription_status, result.subscription_expiry)
+        save_subscription_status(req.account_id, result.subscription_status, result.subscription_expiry, getattr(result, "subscription_tier", ""))
 
     return result.to_dict()
 

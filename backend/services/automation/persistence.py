@@ -75,7 +75,7 @@ def sync_account_state_after_login(
             logger.warning(f"[login-sync] account #{account_id} 状态同步失败: {result.message}")
             return
 
-        save_subscription_status(account_id, result.subscription_status, result.subscription_expiry)
+        save_subscription_status(account_id, result.subscription_status, result.subscription_expiry, getattr(result, "subscription_tier", ""))
     except Exception as e:
         logger.warning(f"[login-sync] account #{account_id} 状态同步异常: {e}")
 
@@ -128,46 +128,57 @@ def handle_login_success(
     )
 
 
-def save_subscription_status(account_id: int, subscription_status: str, subscription_expiry: str = "") -> None:
-    """保存订阅状态到数据库，主号 Ultra 自动传播给同组所有子号"""
-    if not subscription_status:
+def save_subscription_status(account_id: int, subscription_status: str, subscription_expiry: str = "",
+                             subscription_tier: str = "") -> None:
+    """保存订阅等级到数据库; 母号付费订阅以 shared 传播给同组子号。
+
+    source 判定: 组内非主号查到的付费等级视为家庭共享(shared);
+    主号或不在组内的付费等级视为自有(own)。free 清空 source。
+    """
+    if not subscription_status and not subscription_tier:
         return
+    tier = subscription_tier or {"ultra": "ultra_5x", "pro": "pro", "free": "free"}.get(subscription_status, "")
+    status = subscription_status or ("ultra" if tier.startswith("ultra") else tier)
     try:
         with get_db_session() as db:
             account = db.query(Account).filter(Account.id == account_id).first()
             if not account:
                 return
-            changed = False
-            if account.subscription_status != subscription_status:
-                account.subscription_status = subscription_status
-                changed = True
-            if subscription_expiry and account.subscription_expiry != subscription_expiry:
+            group = db.query(Group).filter(Group.id == account.family_group_id).first() if account.family_group_id else None
+            is_main = bool(group and group.main_account_id == account.id)
+            if tier in ("pro", "ultra_5x", "ultra_20x"):
+                source = "shared" if (group and not is_main) else "own"
+            else:
+                source = ""
+            account.subscription_status = status
+            account.subscription_tier = tier
+            account.subscription_source = source
+            if subscription_expiry:
                 account.subscription_expiry = subscription_expiry
-                changed = True
-            if changed:
-                account.updated_at = datetime.now(UTC)
-                logger.info(f"[subscription] account #{account_id} → {subscription_status} {subscription_expiry}")
+            account.updated_at = datetime.now(UTC)
+            from services.roles import refresh_role
+            refresh_role(account, is_main=is_main)
+            logger.info(f"[subscription] account #{account_id} → {tier}({source or '-'}) {subscription_expiry}")
 
-            # 主号 Ultra → 传播给同组所有子号
-            if subscription_status == "ultra" and account.family_group_id:
-                group = db.query(Group).filter(Group.id == account.family_group_id).first()
-                if group and group.main_account_id == account.id:
-                    members = (
-                        db.query(Account)
-                        .filter(Account.family_group_id == group.id, Account.id != account.id)
-                        .all()
-                    )
-                    for m in members:
-                        m_changed = False
-                        if m.subscription_status != subscription_status:
-                            m.subscription_status = subscription_status
-                            m_changed = True
-                        if subscription_expiry and m.subscription_expiry != subscription_expiry:
-                            m.subscription_expiry = subscription_expiry
-                            m_changed = True
-                        if m_changed:
-                            m.updated_at = datetime.now(UTC)
-                    if members:
-                        logger.info(f"[subscription] Ultra 已传播给 {len(members)} 个子号")
+            # 母号自有付费订阅 → 以 shared 传播给同组子号
+            if source == "own" and group and is_main:
+                members = (
+                    db.query(Account)
+                    .filter(Account.family_group_id == group.id, Account.id != account.id)
+                    .all()
+                )
+                for m in members:
+                    # 子号自己有自有订阅的不覆盖
+                    if getattr(m, "subscription_source", "") == "own" and (m.subscription_tier or "") in ("pro", "ultra_5x", "ultra_20x"):
+                        continue
+                    m.subscription_status = status
+                    m.subscription_tier = tier
+                    m.subscription_source = "shared"
+                    if subscription_expiry:
+                        m.subscription_expiry = subscription_expiry
+                    m.updated_at = datetime.now(UTC)
+                    refresh_role(m, is_main=False)
+                if members:
+                    logger.info(f"[subscription] {tier} 已以共享传播给 {len(members)} 个子号")
     except Exception as e:
         logger.warning(f"[subscription] 保存失败: {e}")

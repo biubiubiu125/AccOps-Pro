@@ -364,7 +364,7 @@ async def _swap_phase_discover_sync(
 
         if dr and dr.success:
             sync_group_from_discover(account_id, dr)
-            save_subscription_status(account_id, dr.subscription_status, dr.subscription_expiry)
+            save_subscription_status(account_id, dr.subscription_status, dr.subscription_expiry, getattr(dr, "subscription_tier", ""))
             actual_emails = {
                 m.get("email", "").lower()
                 for m in (dr.members or [])

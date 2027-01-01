@@ -110,6 +110,8 @@ def _sync_created_group(db: Session, account: Account) -> None:
     group.main_account_id = account.id
     group.member_count = max(group.member_count or 0, 1)
     account.family_group_id = group.id
+    from services.roles import refresh_role
+    refresh_role(account, is_main=True)
     account.updated_at = datetime.now(UTC)
     logger.info("[sync_group] 已创建分组 #%s 并设置 %s 为管理员", group.id, account.email)
 
@@ -165,13 +167,19 @@ def _inherit_owner_subscription(db: Session, account: Account, group_id: int) ->
         return
 
     main_account = db.query(Account).filter(Account.id == group.main_account_id).first()
-    if not main_account or main_account.subscription_status != "ultra":
+    if not main_account or main_account.subscription_status not in ("ultra", "pro"):
         return
+    if getattr(account, "subscription_source", "") == "own":
+        return  # 自有订阅不被共享覆盖
 
     account.subscription_status = main_account.subscription_status
+    account.subscription_tier = getattr(main_account, "subscription_tier", "") or ""
+    account.subscription_source = "shared"
     account.subscription_expiry = main_account.subscription_expiry or ""
     account.updated_at = datetime.now(UTC)
-    logger.info("[sync_group] %s 继承主号 Ultra 订阅", account.email)
+    from services.roles import refresh_role
+    refresh_role(account, is_main=False)
+    logger.info("[sync_group] %s 继承主号订阅(共享)", account.email)
 
 
 def _sync_removed_member(db: Session, extra: dict) -> None:
@@ -359,6 +367,12 @@ def clear_account_family_state(account: Account) -> None:
         account.status = "retired"
     account.family_group_id = None
     account.is_family_pending = False
-    account.subscription_status = ""
-    account.subscription_expiry = ""
+    # 共享订阅随退组清除; 自有订阅保留
+    if getattr(account, "subscription_source", "") != "own":
+        account.subscription_status = ""
+        account.subscription_expiry = ""
+        account.subscription_tier = ""
+        account.subscription_source = ""
+    from services.roles import refresh_role
+    refresh_role(account, is_main=False)
     account.updated_at = now

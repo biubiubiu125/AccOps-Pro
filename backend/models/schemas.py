@@ -31,6 +31,7 @@ class AccountBase(BaseModel):
     group_id: int | None = None
     notes: str | None = ""
     tag_ids: list[int] | None = None
+    role: str | None = None  # mother / white / member / ""
 
 
 class AccountCreate(AccountBase):
@@ -49,6 +50,7 @@ class AccountImportRequest(BaseModel):
     """
     text: str
     notes: str | None = ""
+    role: str | None = ""  # 整批角色: mother / white / ""
 
 
 # ---- 标签 ----

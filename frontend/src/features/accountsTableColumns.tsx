@@ -20,6 +20,7 @@ import {
 import type { Account } from '@/types'
 import { isAbnormalStatus } from '@/constants/accountStatus'
 import { maskEmail } from '@/utils/mask'
+import { ROLE_COLORS, ROLE_LABELS, expiryDaysLeft, tierColor, tierLabel, tierOf } from '@/utils/subscription'
 
 const { Text } = Typography
 
@@ -70,20 +71,59 @@ export function createAccountTableColumns({
           <Text style={{ cursor: 'pointer', fontSize: 13 }} onClick={() => onCopyText(email, '邮箱')}>
             {masked ? maskEmail(email) : email}
           </Text>
-          {record.subscription_status === 'ultra' ? (
-            <Tag color="purple" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px', cursor: 'default' }}>
-              Ultra
-            </Tag>
-          ) : null}
-          {record.subscription_status === 'ultra' && record.subscription_expiry ? (
-            <Tag color="default" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px', cursor: 'default' }}>
-              重置于 {record.subscription_expiry}
+          {tierOf(record) && tierOf(record) !== 'free' ? (
+            <Tag color={tierColor(record)} style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px', cursor: 'default' }}>
+              {tierLabel(record)}
             </Tag>
           ) : null}
           {record.is_family_owner ? <CrownOutlined style={{ color: '#faad14', fontSize: 12 }} /> : null}
           {record.is_family_pending ? <ClockCircleOutlined style={{ color: '#fa8c16', fontSize: 12 }} /> : null}
         </Flex>
       ),
+    },
+    {
+      title: '角色',
+      key: 'account_role',
+      width: 84,
+      render: (_, record) => {
+        const role = record.role || ''
+        return (
+          <Tag color={ROLE_COLORS[role] ?? 'default'} style={{ margin: 0, fontSize: 11 }}
+            title={record.role_manual ? '手动标记' : '自动推导'}>
+            {ROLE_LABELS[role] ?? role}
+          </Tag>
+        )
+      },
+    },
+    {
+      title: '订阅等级',
+      key: 'subscription_tier',
+      width: 150,
+      render: (_, record) => {
+        const tier = tierOf(record)
+        if (!tier) return <Text type="secondary" style={{ fontSize: 12 }}>-</Text>
+        const days = expiryDaysLeft(record.subscription_expiry)
+        return (
+          <span>
+            <Tag color={tierColor(record)} style={{ margin: 0, fontSize: 11 }}>{tierLabel(record)}</Tag>
+            {record.subscription_expiry ? (
+              <div style={{ fontSize: 11, marginTop: 2, color: days !== null && days <= 3 ? '#cf1322' : days !== null && days <= 7 ? '#d48806' : '#8c8c8c' }}>
+                到期 {record.subscription_expiry}{days !== null ? `（剩 ${days} 天）` : ''}
+              </div>
+            ) : null}
+            {record.health_status && record.health_status !== 'ok' ? (
+              <div style={{ fontSize: 11, color: '#cf1322', marginTop: 2 }} title={record.health_error || ''}>
+                巡检: {record.health_status === 'cookies_expired' ? 'cookies过期' : record.health_status}
+              </div>
+            ) : null}
+            {record.rt_status === 'failed' ? (
+              <div style={{ fontSize: 11, color: '#cf1322', marginTop: 2 }} title={record.rt_error || ''}>取RT失败</div>
+            ) : record.has_oauth_credential ? (
+              <div style={{ fontSize: 11, color: '#52c41a', marginTop: 2 }}>RT✓</div>
+            ) : null}
+          </span>
+        )
+      },
     },
     {
       title: '标签',

@@ -30,6 +30,8 @@ class SettingsResponse(BaseModel):
     proxy_username: str
     proxy_password: str
     yescaptcha_key: str
+    auto_rt_enabled: bool = True
+    health_auto_enabled: bool = False
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -49,9 +51,11 @@ class SettingsUpdateRequest(BaseModel):
     proxy_username: str | None = None
     proxy_password: str | None = None
     yescaptcha_key: str | None = None
+    auto_rt_enabled: bool | None = None
+    health_auto_enabled: bool | None = None
 
 
-_BOOL_KEYS = ("debug_mode", "headless_mode", "age_verify_enabled")
+_BOOL_KEYS = ("debug_mode", "headless_mode", "age_verify_enabled", "auto_rt_enabled", "health_auto_enabled")
 _STR_KEYS = (
     "default_sms_provider_id",
     "card_number",
@@ -87,6 +91,8 @@ def _build_response() -> SettingsResponse:
         proxy_username=runtime_config.get_str("proxy_username"),
         proxy_password=runtime_config.get_str("proxy_password"),
         yescaptcha_key=runtime_config.get_str("yescaptcha_key"),
+        auto_rt_enabled=runtime_config.get_bool("auto_rt_enabled"),
+        health_auto_enabled=runtime_config.get_bool("health_auto_enabled"),
     )
 
 

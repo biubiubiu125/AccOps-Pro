@@ -21,6 +21,8 @@ def list_accounts(
     page: int = 1,
     page_size: int = 20,
     owner_only: bool = False,
+    role: str = "",
+    login_status: str = "",
     sort_by: str = "created_at",
     sort_order: str = "desc",
     tag_ids: str = "",
@@ -31,6 +33,7 @@ def list_accounts(
     accounts, total = svc.get_all(
         search, page, page_size, owner_only, sort_by, sort_order,
         tag_ids=parsed_tag_ids or None,
+        role=role, login_status=login_status,
     )
     return {"accounts": accounts, "total": total, "page": page, "page_size": page_size}
 
@@ -68,6 +71,7 @@ def create_account(
         family_group_id=data.group_id,
         notes=data.notes,
         tag_ids=data.tag_ids,
+        role=data.role or "",
     )
     return {"id": account_id, "message": "账号创建成功"}
 
@@ -90,13 +94,15 @@ def import_accounts(
     - 以 http:// 或 https:// 开头 → 链接 (记录到备注)
     - 其他 → 2FA 密钥
     """
-    lines = [line.strip() for line in data.text.strip().splitlines() if line.strip()]
+    raw_lines = data.text.strip().splitlines()
+    lines = [(i + 1, line.strip()) for i, line in enumerate(raw_lines) if line.strip()]
     if not lines:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="导入内容为空")
 
     results = {"success": 0, "skipped": 0, "failed": 0, "details": []}
+    seen_emails: set[str] = set()
 
-    for line in lines:
+    for line_no, line in lines:
         try:
             parsed = parse_account_import_line(
                 line,
@@ -104,14 +110,20 @@ def import_accounts(
             )
         except ValueError as exc:
             results["failed"] += 1
-            results["details"].append({"line": line, "status": "failed", "reason": str(exc)})
+            results["details"].append({"line_no": line_no, "line": line, "status": "failed", "reason": str(exc)})
             continue
+
+        if parsed.email.lower() in seen_emails:
+            results["skipped"] += 1
+            results["details"].append({"line_no": line_no, "email": parsed.email, "status": "skipped", "reason": "导入内容内重复"})
+            continue
+        seen_emails.add(parsed.email.lower())
 
         # 检查邮箱是否已存在
         existing = svc.find_by_email(parsed.email)
         if existing:
             results["skipped"] += 1
-            results["details"].append({"email": parsed.email, "status": "skipped", "reason": "邮箱已存在"})
+            results["details"].append({"line_no": line_no, "email": parsed.email, "status": "skipped", "reason": "邮箱已存在(不覆盖)"})
             continue
 
         try:
@@ -121,12 +133,13 @@ def import_accounts(
                 recovery_email=parsed.recovery_email,
                 totp_secret=parsed.totp_secret,
                 notes=parsed.notes,
+                role=data.role or "",
             )
             results["success"] += 1
-            results["details"].append({"email": parsed.email, "status": "success", "id": account_id})
+            results["details"].append({"line_no": line_no, "email": parsed.email, "status": "success", "id": account_id})
         except Exception as e:
             results["failed"] += 1
-            results["details"].append({"email": parsed.email, "status": "failed", "reason": str(e)})
+            results["details"].append({"line_no": line_no, "email": parsed.email, "status": "failed", "reason": str(e)})
 
     return {
         "message": f"导入完成: 成功 {results['success']}, 跳过 {results['skipped']}, 失败 {results['failed']}",
@@ -174,6 +187,7 @@ def update_account(
         family_group_id=data.group_id,
         notes=data.notes,
         tag_ids=data.tag_ids,
+        role=data.role,
     )
     return {"message": "账号更新成功"}
 
@@ -217,3 +231,53 @@ def get_totp_code(account_id: int, svc: AccountService = Depends(get_account_ser
         return {"code": code, "remaining": remaining, "formatted": f"{code[:3]} {code[3:]}"}
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"生成验证码失败: {e}")
+
+
+class BatchRoleRequest(BaseModel):
+    account_ids: list[int]
+    role: str  # mother / white / member / ""(取消手动标)
+
+
+@router.post("/batch-role")
+def batch_update_role(data: BatchRoleRequest, svc: AccountService = Depends(get_account_service)):
+    if data.role not in ("mother", "white", "member", ""):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="角色不合法")
+    if not data.account_ids:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="account_ids 不能为空")
+    count = svc.batch_update_role(data.account_ids, data.role)
+    return {"message": f"已更新 {count} 个账号角色", "count": count}
+
+
+class ExportRtRequest(BaseModel):
+    format: str  # email_rt / json / rt_only
+    account_ids: list[int] | None = None
+    group_id: int | None = None
+    role: str = ""
+
+
+@router.post("/export-rt")
+def export_rt(data: ExportRtRequest):
+    """RT 三格式导出: 勾选/按组/按角色, 无RT跳过计数。"""
+    from services.rt_export import export_rt as _export
+    try:
+        return _export(data.format, account_ids=data.account_ids,
+                       group_id=data.group_id, role=data.role)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+class HealthCheckRequest(BaseModel):
+    account_ids: list[int] | None = None
+
+
+@router.post("/health-check")
+async def health_check(data: HealthCheckRequest):
+    """健康巡检: 不传 account_ids 则巡检全部家庭组成员。"""
+    from services.health import run_health_check
+    return await run_health_check(data.account_ids)
+
+
+@router.get("/{account_id}/operation-logs")
+def account_operation_logs(account_id: int, limit: int = 100):
+    from services.operation_log import list_operation_logs
+    return {"logs": list_operation_logs(account_id=account_id, limit=limit)}

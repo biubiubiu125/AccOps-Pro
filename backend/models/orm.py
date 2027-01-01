@@ -77,8 +77,17 @@ class Account(Base):
     totp_secret = Column(Text, default="")
     family_group_id = Column(Integer, ForeignKey("family_groups.id", ondelete="SET NULL"), nullable=True)
     is_family_pending = Column(Boolean, default=False)  # 家庭组邀请待接受
-    subscription_status = Column(String, default="")  # 订阅状态: free / ultra
+    subscription_status = Column(String, default="")  # 订阅状态: free / pro / ultra (兼容旧值)
     subscription_expiry = Column(String, default="")  # 订阅到期日, 如 "Mar 23, 2026"
+    role = Column(String, default="")  # 角色: mother / white / member / ""(未分类)
+    role_manual = Column(Boolean, default=False)  # 手动标角色优先于自动推导
+    subscription_tier = Column(String, default="")  # free / pro / ultra_5x / ultra_20x
+    subscription_source = Column(String, default="")  # own(自有) / shared(家庭共享) / ""
+    health_status = Column(String, default="")  # ok / cookies_expired / invalid / error / ""
+    health_checked_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    health_error = Column(Text, default="")
+    rt_status = Column(String, default="")  # ok / failed / "" (自动取RT结果)
+    rt_error = Column(Text, default="")
     cookies_json = Column(Text, default="")  # 登录后保存的 cookies (JSON), 用于纯 HTTP 操作
     oauth_credential_json = Column(Text, default="")  # OAuth 认证 JSON (antigravity 格式)
     retired_at = Column(TIMESTAMP(timezone=True), nullable=True)  # 从家庭组退出/移除的时间
@@ -180,3 +189,21 @@ class SmsActivation(Base):
     notes = Column(Text, default="")  # 备注
     created_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(UTC))
     updated_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+
+
+class OperationLog(Base):
+    """操作日志: 拉组/移除/换号/取RT/巡检/迁移"""
+    __tablename__ = "operation_logs"
+    __table_args__ = (
+        Index("ix_operation_logs_account_id", "account_id"),
+        Index("ix_operation_logs_group_id", "group_id"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    action = Column(String, nullable=False)  # pull_invite/pull_accept/remove/replace/fetch_rt/health/migrate/export
+    account_id = Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True)
+    account_email = Column(String, default="")
+    group_id = Column(Integer, ForeignKey("family_groups.id", ondelete="SET NULL"), nullable=True)
+    success = Column(Boolean, default=True)
+    message = Column(Text, default="")
+    created_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(UTC))

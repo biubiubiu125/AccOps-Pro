@@ -264,7 +264,7 @@ def safe_input(ele, text: str, retries: int = DEFAULT_RETRIES,
             import random as _random
             for _ch in text:
                 current_ele.input(_ch)
-                time.sleep(_random.uniform(0.04, 0.13))
+                time.sleep(_random.uniform(0.02, 0.065))
             return True
         except Exception as e:
             if is_refresh_error(e) and attempt < retries - 1:

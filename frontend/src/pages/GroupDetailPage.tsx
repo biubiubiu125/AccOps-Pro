@@ -1,7 +1,9 @@
-import React, { useMemo } from 'react'
-import { Button, Checkbox, Empty, Flex, Spin, Tag, Tooltip, Typography } from 'antd'
+import React, { useMemo, useState } from 'react'
+import { App, Button, Checkbox, Empty, Flex, Modal, Spin, Tag, Tooltip, Typography } from 'antd'
 import { ArrowLeftOutlined, CloudUploadOutlined, EyeInvisibleOutlined, EyeOutlined, LoginOutlined, PoweroffOutlined, SafetyCertificateOutlined, TeamOutlined, UsergroupAddOutlined } from '@ant-design/icons'
 import { useNavigate, useParams } from 'react-router-dom'
+import { getGroupOperationLogs } from '@/api'
+import type { OperationLog } from '@/types'
 
 import { GroupAccountCard } from '@/features/group-detail/components/GroupAccountCard'
 import { GroupOperationLogPanel } from '@/features/group-detail/components/GroupOperationLogPanel'
@@ -15,6 +17,16 @@ const GroupDetailPage: React.FC = () => {
   const navigate = useNavigate()
   const groupId = Number(groupIdParam)
   const controller = useGroupDetailController(groupId)
+  const { message } = App.useApp()
+  const [logsVisible, setLogsVisible] = useState(false)
+  const [opLogs, setOpLogs] = useState<OperationLog[]>([])
+  const openLogs = async () => {
+    try {
+      const { data } = await getGroupOperationLogs(groupId)
+      setOpLogs(data.logs)
+      setLogsVisible(true)
+    } catch { message.error('加载操作日志失败') }
+  }
 
   const uploadableCount = useMemo(() => {
     const mainId = controller.group?.main_account_id ?? null
@@ -145,6 +157,7 @@ const GroupDetailPage: React.FC = () => {
             onClick={() => void controller.handleBatchStop()}
           />
         </Tooltip>
+        <Button size="small" onClick={() => void openLogs()}>操作日志</Button>
         <Tooltip title={controller.masked ? '显示邮箱' : '隐藏邮箱'}>
           <Button
             type="text"
@@ -194,6 +207,21 @@ const GroupDetailPage: React.FC = () => {
           opState={controller.selectedOpState}
         />
       </div>
+
+      <Modal title="本组操作日志" open={logsVisible} onCancel={() => setLogsVisible(false)}
+        footer={null} width={720}>
+        {opLogs.length === 0 ? <Empty description="暂无日志" /> : (
+          <div style={{ maxHeight: 480, overflowY: 'auto' }}>
+            {opLogs.map((log) => (
+              <div key={log.id} style={{ fontSize: 12, padding: '6px 0', borderBottom: '1px solid #f0f0f0' }}>
+                <Tag color={log.success ? 'green' : 'red'} style={{ margin: 0, fontSize: 11 }}>{log.action}</Tag>{' '}
+                <Text type="secondary">{log.created_at ? new Date(log.created_at).toLocaleString('zh-CN') : ''}</Text>{' '}
+                {log.account_email} {log.message}
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
 
       <GroupOperationModal
         activeOp={controller.activeOp}

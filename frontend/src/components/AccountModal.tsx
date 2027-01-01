@@ -38,6 +38,8 @@ const AccountModal: React.FC<AccountModalProps> = ({
       if (account) {
         form.setFieldsValue({
           ...account,
+          // 只有手动标过的角色才回填, 自动推导的不固化
+          role: account.role_manual ? (account.role || '') : '',
           tag_ids: account.tags?.map((t) => t.id) ?? [],
         });
       } else {
@@ -58,6 +60,7 @@ const AccountModal: React.FC<AccountModalProps> = ({
         totp_secret: values.totp_secret ?? '',
         notes: values.notes ?? '',
         tag_ids: values.tag_ids ?? [],
+        role: values.role ?? '',
       };
 
       if (account) {
@@ -143,6 +146,17 @@ const AccountModal: React.FC<AccountModalProps> = ({
             suffixIcon={<TagsOutlined style={{ color: '#bfbfbf' }} />}
             options={tags.map((t) => ({ label: t.name, value: t.id }))}
             disabled={tags.length === 0}
+          />
+        </Form.Item>
+
+        <Form.Item name="role" label="角色" initialValue="">
+          <Select
+            options={[
+              { label: '自动推导', value: '' },
+              { label: '母号', value: 'mother' },
+              { label: '白号', value: 'white' },
+              { label: '成员号', value: 'member' },
+            ]}
           />
         </Form.Item>
 

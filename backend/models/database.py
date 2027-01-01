@@ -42,6 +42,22 @@ def run_migrations() -> None:
         _conn.execute(_text("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS login_status VARCHAR DEFAULT ''"))
         _conn.execute(_text("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ"))
         _conn.execute(_text("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS login_error TEXT DEFAULT ''"))
+        # AccOps-Pro 完善方案新列 (幂等补列, 不走 alembic 迁移链)
+        for _ddl in (
+            "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS role VARCHAR DEFAULT ''",
+            "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS role_manual BOOLEAN DEFAULT FALSE",
+            "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS subscription_tier VARCHAR DEFAULT ''",
+            "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS subscription_source VARCHAR DEFAULT ''",
+            "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS health_status VARCHAR DEFAULT ''",
+            "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS health_checked_at TIMESTAMPTZ",
+            "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS health_error TEXT DEFAULT ''",
+            "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rt_status VARCHAR DEFAULT ''",
+            "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rt_error TEXT DEFAULT ''",
+            "CREATE TABLE IF NOT EXISTS operation_logs (id SERIAL PRIMARY KEY, action VARCHAR NOT NULL, account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL, account_email VARCHAR DEFAULT '', group_id INTEGER REFERENCES family_groups(id) ON DELETE SET NULL, success BOOLEAN DEFAULT TRUE, message TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT now())",
+            "CREATE INDEX IF NOT EXISTS ix_operation_logs_account_id ON operation_logs(account_id)",
+            "CREATE INDEX IF NOT EXISTS ix_operation_logs_group_id ON operation_logs(group_id)",
+        ):
+            _conn.execute(_text(_ddl))
         # 后端重启后残留的"登录中"都是被中断的任务, 标失败避免状态卡死
         _conn.execute(_text("UPDATE accounts SET login_status='failed', login_error='登录失败: (任务被后端重启中断)' WHERE login_status='logging'"))
     logger.info("[schema] Alembic migrations applied successfully")

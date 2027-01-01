@@ -24,6 +24,7 @@ class GroupService:
             "name": group.name,
             "main_account_id": group.main_account_id,
             "main_account_email": main_email or "",
+            "member_count": group.member_count or 0,
             "notes": group.notes or "",
             "created_at": group.created_at.isoformat() if group.created_at else None,
             "updated_at": group.updated_at.isoformat() if group.updated_at else None,
@@ -182,3 +183,24 @@ class GroupService:
             group.main_account_id = account_id
             group.updated_at = datetime.now(UTC)
             self.db.commit()
+
+
+    def summary(self) -> dict:
+        from services.roles import derive_role
+        groups = self.db.query(Group).all()
+        accounts = self.db.query(Account).all()
+        main_ids = {g.main_account_id for g in groups if g.main_account_id}
+        members = [a for a in accounts if a.family_group_id and a.id not in main_ids]
+        occupied = 0
+        for g in groups:
+            in_group = sum(1 for a in accounts if a.family_group_id == g.id)
+            occupied += max(in_group, g.member_count or 0)
+        whites = [a for a in accounts if derive_role(a, is_main=a.id in main_ids) == "white"]
+        return {
+            "group_count": len(groups),
+            "mother_count": len(main_ids),
+            "member_count": len(members),
+            "free_seats": max(len(groups) * self.MAX_MEMBERS - occupied, 0),
+            "white_count": len(whites),
+            "white_logged_in": sum(1 for a in whites if a.login_status == "success" or a.cookies_json),
+        }

@@ -23,6 +23,15 @@ export interface Account {
   family_member_count?: number;
   subscription_status?: string;
   subscription_expiry?: string;
+  role?: string; // mother / white / member / ''
+  role_manual?: boolean;
+  subscription_tier?: string; // free / pro / ultra_5x / ultra_20x
+  subscription_source?: string; // own / shared / ''
+  health_status?: string;
+  health_checked_at?: string;
+  health_error?: string;
+  rt_status?: string;
+  rt_error?: string;
   has_oauth_credential?: boolean;
   validation_url?: string;
   notes?: string;
@@ -45,6 +54,7 @@ export interface AccountInput {
   group_id?: number | null;
   notes?: string;
   tag_ids?: number[];
+  role?: string;
 }
 
 export interface Group {
@@ -52,6 +62,7 @@ export interface Group {
   name: string;
   main_account_id?: number;
   main_account_email?: string;
+  member_count?: number;
   notes?: string;
   accounts?: Account[];
   created_at?: string;
@@ -67,4 +78,15 @@ export interface TOTPResponse {
 export interface TokenResponse {
   access_token: string;
   token_type: string;
+}
+
+export interface OperationLog {
+  id: number;
+  action: string;
+  account_id?: number;
+  account_email?: string;
+  group_id?: number;
+  success: boolean;
+  message?: string;
+  created_at?: string;
 }

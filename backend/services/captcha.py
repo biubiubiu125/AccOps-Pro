@@ -189,7 +189,9 @@ def solve_captcha_if_present(page) -> bool:
         sol = _create_task({"type": "ImageToTextTaskOcrBase", "body": info["body"]})
         text = (sol or {}).get("text", "").strip()
         if not text:
+            logger.warning("[captcha] 图片验证码打码无结果")
             return False
+        logger.warning(f"[captcha] 图片验证码识别成功, 长度={len(text)}, 填入并提交")
         inp = (
             safe_ele(page, "#ca", timeout=3)
             or safe_ele(page, 'input[name="ca"]', timeout=2)
@@ -216,7 +218,9 @@ def solve_captcha_if_present(page) -> bool:
         })
         token = (sol or {}).get("gRecaptchaResponse", "")
         if not token:
+            logger.warning("[captcha] reCAPTCHA 打码无 token")
             return False
+        logger.warning("[captcha] reCAPTCHA 打码成功, 注入 token")
         try:
             page.run_js(
                 """

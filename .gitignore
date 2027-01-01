@@ -29,3 +29,6 @@ frontend/dist/
 
 # Tooling
 .omx/
+
+# Backups
+backend/backups/

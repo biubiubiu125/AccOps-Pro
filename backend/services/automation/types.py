@@ -172,6 +172,7 @@ class FamilyDiscoverResult:
     cookies_expired: bool = False
     subscription_status: str = ""
     subscription_expiry: str = ""
+    subscription_tier: str = ""
 
     def to_dict(self):
         data = {
@@ -182,6 +183,8 @@ class FamilyDiscoverResult:
             "member_count": self.member_count,
             "message": self.message,
             "subscription_status": self.subscription_status,
+            "subscription_tier": self.subscription_tier,
+            "subscription_expiry": self.subscription_expiry,
         }
         if self.cookies_expired:
             data["cookies_expired"] = True

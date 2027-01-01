@@ -22,6 +22,16 @@ def update_account_fields(account_id: int, **fields) -> None:
             account.updated_at = datetime.now(UTC)
 
 
+def _tier_fallback(account) -> str:
+    status = getattr(account, "subscription_status", "") or ""
+    return {"ultra": "ultra_5x", "pro": "pro", "free": "free"}.get(status, "")
+
+
+def _role_of(account, is_main: bool = False) -> str:
+    from services.roles import derive_role
+    return derive_role(account, is_main=is_main)
+
+
 class AccountService:
     """账号业务逻辑"""
 
@@ -62,6 +72,15 @@ class AccountService:
             "family_member_count": family_member_count,
             "subscription_status": account.subscription_status or "",
             "subscription_expiry": account.subscription_expiry or "",
+            "role": _role_of(account, is_family_owner),
+            "role_manual": bool(getattr(account, "role_manual", False)),
+            "subscription_tier": getattr(account, "subscription_tier", "") or _tier_fallback(account),
+            "subscription_source": getattr(account, "subscription_source", "") or "",
+            "health_status": getattr(account, "health_status", "") or "",
+            "health_checked_at": account.health_checked_at.isoformat() if getattr(account, "health_checked_at", None) else None,
+            "health_error": getattr(account, "health_error", "") or "",
+            "rt_status": getattr(account, "rt_status", "") or "",
+            "rt_error": getattr(account, "rt_error", "") or "",
             "has_oauth_credential": bool(account.oauth_credential_json),
             "validation_url": self._get_validation_url(account.oauth_credential_json),
             "notes": account.notes or "",
@@ -93,6 +112,7 @@ class AccountService:
         page: int = 1, page_size: int = 20, owner_only: bool = False,
         sort_by: str = "created_at", sort_order: str = "desc",
         tag_ids: list[int] | None = None,
+        role: str = "", login_status: str = "",
     ) -> tuple[list[dict], int]:
         from models.orm import Group
 
@@ -111,6 +131,11 @@ class AccountService:
                     self.db.query(Group.main_account_id).filter(Group.main_account_id.isnot(None))
                 ),
             )
+        if login_status:
+            query = query.filter(Account.login_status == login_status)
+        if role:
+            # 角色含自动推导, 先按显式字段粗筛再在内存精确过滤 (本地规模可接受)
+            pass
         if tag_ids:
             # OR 逻辑: 含任一所选标签即可
             query = (
@@ -128,13 +153,20 @@ class AccountService:
         order_clause = column.desc() if sort_order == "desc" else column.asc()
         query = query.order_by(order_clause)
 
-        total = query.count()
-        rows = (
-            query.options(selectinload(Account.tags))
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-            .all()
-        )
+        if role:
+            all_rows = query.options(selectinload(Account.tags)).all()
+            main_ids = {g.main_account_id for g in self.db.query(Group).all() if g.main_account_id}
+            all_rows = [r for r in all_rows if _role_of(r, r.id in main_ids) == role]
+            total = len(all_rows)
+            rows = all_rows[(page - 1) * page_size: page * page_size]
+        else:
+            total = query.count()
+            rows = (
+                query.options(selectinload(Account.tags))
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+                .all()
+            )
 
         # 一次性查出所有相关 Group，避免 _to_dict 里 N+1 查询
         group_ids = {r.family_group_id for r in rows if r.family_group_id}
@@ -232,6 +264,7 @@ class AccountService:
         family_group_id: int = None,
         notes: str = "",
         tag_ids: list[int] | None = None,
+        role: str = "",
     ) -> int:
         account = Account(
             email=email,
@@ -240,6 +273,8 @@ class AccountService:
             totp_secret=totp_secret,
             family_group_id=family_group_id,
             notes=notes,
+            role=role or "",
+            role_manual=bool(role),
         )
         if tag_ids is not None:
             account.tags = self._resolve_tags(tag_ids)
@@ -258,6 +293,7 @@ class AccountService:
         family_group_id: int = None,
         notes: str = "",
         tag_ids: list[int] | None = None,
+        role: str | None = None,
     ):
         account = self.db.get(Account, account_id)
         if not account:
@@ -271,6 +307,9 @@ class AccountService:
         if family_group_id is not None:
             account.family_group_id = family_group_id
         account.notes = notes
+        if role is not None:
+            account.role = role
+            account.role_manual = bool(role)
         # tag_ids 为 None 时保持不动；为列表（含空列表）时全量替换
         if tag_ids is not None:
             account.tags = self._resolve_tags(tag_ids)
@@ -303,3 +342,14 @@ class AccountService:
         account.updated_at = datetime.now(UTC)
         self.db.commit()
         return True
+
+
+    def batch_update_role(self, account_ids: list[int], role: str) -> int:
+        """批量改角色 (role='' 表示取消手动标, 回到自动推导)"""
+        rows = self.db.query(Account).filter(Account.id.in_(account_ids)).all()
+        for a in rows:
+            a.role = role
+            a.role_manual = bool(role)
+            a.updated_at = datetime.now(UTC)
+        self.db.commit()
+        return len(rows)

@@ -12,7 +12,27 @@ from routers import accounts, auth, automation, automation_ws, browser, cliproxy
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     run_migrations()
+    import asyncio
+
+    from services.backup import backup_loop
+    tasks = [asyncio.create_task(backup_loop())]
+
+    async def _health_loop():
+        # 定期巡检开关 (默认关): 每 6 小时查一次开关, 开着才巡检成员
+        while True:
+            await asyncio.sleep(6 * 3600)
+            try:
+                from services.runtime_config import get_bool
+                if get_bool("health_auto_enabled"):
+                    from services.health import run_health_check
+                    await run_health_check()
+            except Exception:
+                pass
+
+    tasks.append(asyncio.create_task(_health_loop()))
     yield
+    for t in tasks:
+        t.cancel()
     from services.browser import browser_manager
     await browser_manager.stop_all()
 
