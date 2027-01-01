@@ -144,6 +144,40 @@ export function createAccountTableColumns({
       },
     },
     {
+      title: '反重力',
+      key: 'antigravity',
+      width: 140,
+      render: (_, record) => {
+        const st = record.ag_status || ''
+        if (!st) return <Text type="secondary" style={{ fontSize: 12 }}>-</Text>
+        const meta: Record<string, { label: string; color: string }> = {
+          ok: { label: '正常', color: 'green' },
+          quota_full: { label: '额度满', color: 'orange' },
+          need_validation: { label: '待验证', color: 'gold' },
+          banned: { label: '已封禁', color: 'red' },
+          rt_invalid: { label: 'RT失效', color: 'default' },
+          error: { label: '异常', color: 'volcano' },
+        }
+        const m = meta[st] ?? { label: st, color: 'default' }
+        const quota = record.ag_quota_min !== null && record.ag_quota_min !== undefined
+          ? ` ${Math.round(record.ag_quota_min * 100)}%` : ''
+        const title = [record.ag_tier, record.ag_error,
+          record.ag_checked_at ? `检测 ${record.ag_checked_at}` : '',
+          record.ag_detail || ''].filter(Boolean).join('\n')
+        return (
+          <span title={title}>
+            <Tag color={m.color} style={{ margin: 0, fontSize: 11 }}>{m.label}{quota}</Tag>
+            {record.ag_tier ? <div style={{ fontSize: 11, color: '#8c8c8c', marginTop: 2 }}>{record.ag_tier}</div> : null}
+            {st === 'need_validation' && record.ag_validation_url ? (
+              <div style={{ fontSize: 11, marginTop: 2 }}>
+                <a href={record.ag_validation_url} target="_blank" rel="noreferrer">去验证</a>
+              </div>
+            ) : null}
+          </span>
+        )
+      },
+    },
+    {
       title: '家庭组',
       key: 'role',
       width: 110,

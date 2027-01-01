@@ -277,6 +277,18 @@ async def health_check(data: HealthCheckRequest):
     return await run_health_check(data.account_ids)
 
 
+class AntigravityCheckRequest(BaseModel):
+    account_ids: list[int] | None = None
+    role: str = ""
+
+
+@router.post("/antigravity-check")
+async def antigravity_check(data: AntigravityCheckRequest):
+    """反重力检测: 不传 account_ids 则检测全部有 RT 账号。"""
+    from services.antigravity_check import run_antigravity_check
+    return await run_antigravity_check(data.account_ids, data.role)
+
+
 @router.get("/{account_id}/operation-logs")
 def account_operation_logs(account_id: int, limit: int = 100):
     from services.operation_log import list_operation_logs

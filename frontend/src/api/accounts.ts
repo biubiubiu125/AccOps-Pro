@@ -83,6 +83,10 @@ export const healthCheck = (accountIds?: number[]) =>
   client.post<{ total: number; ok: number; cookies_expired: number; invalid: number; error: number }>(
     `${API_PREFIX}/accounts/health-check`, { account_ids: accountIds ?? null });
 
+export const antigravityCheck = (accountIds?: number[], role?: string) =>
+  client.post<{ total: number; ok: number; quota_full: number; need_validation: number; banned: number; rt_invalid: number; error: number }>(
+    `${API_PREFIX}/accounts/antigravity-check`, { account_ids: accountIds ?? null, role: role ?? '' });
+
 export const getAccountOperationLogs = (accountId: number) =>
   client.get<{ logs: import('@/types').OperationLog[] }>(`${API_PREFIX}/accounts/${accountId}/operation-logs`);
 

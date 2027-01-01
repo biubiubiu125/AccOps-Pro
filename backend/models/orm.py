@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     TIMESTAMP,
+    Float,
     Boolean,
     Column,
     ForeignKey,
@@ -86,6 +87,13 @@ class Account(Base):
     health_status = Column(String, default="")  # ok / cookies_expired / invalid / error / ""
     health_checked_at = Column(TIMESTAMP(timezone=True), nullable=True)
     health_error = Column(Text, default="")
+    ag_status = Column(String, default="")  # ok/quota_full/need_validation/banned/rt_invalid/error
+    ag_tier = Column(String, default="")  # free / pro / ultra / 原始tier id
+    ag_quota_min = Column(Float, nullable=True)  # 最低模型剩余额度比例 0-1
+    ag_detail = Column(Text, default="")  # 检测明细 JSON
+    ag_validation_url = Column(Text, default="")
+    ag_checked_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    ag_error = Column(Text, default="")
     rt_status = Column(String, default="")  # ok / failed / "" (自动取RT结果)
     rt_error = Column(Text, default="")
     cookies_json = Column(Text, default="")  # 登录后保存的 cookies (JSON), 用于纯 HTTP 操作

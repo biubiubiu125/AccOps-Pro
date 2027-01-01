@@ -28,6 +28,13 @@ export interface Account {
   subscription_tier?: string; // free / pro / ultra_5x / ultra_20x
   subscription_source?: string; // own / shared / ''
   health_status?: string;
+  ag_status?: string; // ok/quota_full/need_validation/banned/rt_invalid/error
+  ag_tier?: string;
+  ag_quota_min?: number | null;
+  ag_detail?: string;
+  ag_validation_url?: string;
+  ag_checked_at?: string;
+  ag_error?: string;
   health_checked_at?: string;
   health_error?: string;
   rt_status?: string;

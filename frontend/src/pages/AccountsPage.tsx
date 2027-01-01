@@ -45,6 +45,7 @@ import {
   exportRt,
   getGroupList,
   healthCheck,
+  antigravityCheck,
   pullToGroup,
 } from '@/api';
 import type { Group } from '@/types';
@@ -130,6 +131,7 @@ const AccountsPage: React.FC = () => {
   const [batchTagMode, setBatchTagMode] = useState<'add' | 'replace' | 'remove'>('add');
   const [batchTagFromId, setBatchTagFromId] = useState<number | undefined>(undefined);
   const [batchTagLoading, setBatchTagLoading] = useState(false);
+
 
   const { execute: executeAutomation } = useAutomation();
   useAutomationEvents({
@@ -430,18 +432,6 @@ const AccountsPage: React.FC = () => {
     msg.success('已导出 1 个账号');
   };
 
-  const selectedAccountTags = useMemo(() => {
-    const tagMap = new Map<number, Tag>();
-    for (const key of selectedRowKeys) {
-      const acc = selectedAccountsMap.get(Number(key));
-      if (!acc) continue;
-      for (const t of acc.tags ?? []) {
-        tagMap.set(t.id, t);
-      }
-    }
-    return Array.from(tagMap.values());
-  }, [selectedAccountsMap, selectedRowKeys]);
-
   const handleExportSelected = () => {
     const selected: Account[] = [];
     for (const key of selectedRowKeys) {
@@ -461,32 +451,6 @@ const AccountsPage: React.FC = () => {
     }
   };
 
-  const handleBatchTagSubmit = async () => {
-    if (batchTagIds.length === 0) {
-      msg.warning('请选择标签');
-      return;
-    }
-    if (batchTagMode === 'replace' && !batchTagFromId) {
-      msg.warning('请选择要替换的原标签');
-      return;
-    }
-    const ids = selectedRowKeys.map(Number);
-    if (ids.length === 0) return;
-    setBatchTagLoading(true);
-    try {
-      const { data } = await batchUpdateTags(ids, batchTagIds, batchTagMode, batchTagFromId);
-      msg.success(data.message);
-      setBatchTagVisible(false);
-      setBatchTagIds([]);
-      setBatchTagFromId(undefined);
-      void loadAccounts();
-    } catch (error: unknown) {
-      msg.error(getErrorMessage(error, '操作失败'));
-    } finally {
-      setBatchTagLoading(false);
-    }
-  };
-
   const handleBatchRole = async (role: string) => {
     const ids = selectedRowKeys.map(Number);
     if (ids.length === 0) { msg.warning('请先勾选账号'); return; }
@@ -495,6 +459,18 @@ const AccountsPage: React.FC = () => {
       msg.success(data.message);
       void loadAccounts();
     } catch (error: unknown) { msg.error(getErrorMessage(error, '改角色失败')); }
+  };
+
+  const [agChecking, setAgChecking] = useState(false);
+  const handleAntigravityCheck = async () => {
+    setAgChecking(true);
+    try {
+      const ids = selectedRowKeys.length > 0 ? selectedRowKeys.map(Number) : undefined;
+      const { data } = await antigravityCheck(ids);
+      msg.success(`反重力检测 ${data.total} 个: 正常 ${data.ok} / 额度满 ${data.quota_full} / 待验证 ${data.need_validation} / 已封禁 ${data.banned} / RT失效 ${data.rt_invalid} / 异常 ${data.error}`);
+      void loadAccounts();
+    } catch (error: unknown) { msg.error(getErrorMessage(error, '检测失败')); }
+    finally { setAgChecking(false); }
   };
 
   const openPullModal = async () => {
@@ -548,6 +524,44 @@ const AccountsPage: React.FC = () => {
       void loadAccounts();
     } catch (error: unknown) { msg.error(getErrorMessage(error, '巡检失败')); }
     finally { setHealthLoading(false); }
+  };
+
+  const selectedAccountTags = useMemo(() => {
+    const tagMap = new Map<number, Tag>();
+    for (const key of selectedRowKeys) {
+      const acc = selectedAccountsMap.get(Number(key));
+      if (!acc) continue;
+      for (const t of acc.tags ?? []) {
+        tagMap.set(t.id, t);
+      }
+    }
+    return Array.from(tagMap.values());
+  }, [selectedAccountsMap, selectedRowKeys]);
+
+  const handleBatchTagSubmit = async () => {
+    if (batchTagIds.length === 0) {
+      msg.warning('请选择标签');
+      return;
+    }
+    if (batchTagMode === 'replace' && !batchTagFromId) {
+      msg.warning('请选择要替换的原标签');
+      return;
+    }
+    const ids = selectedRowKeys.map(Number);
+    if (ids.length === 0) return;
+    setBatchTagLoading(true);
+    try {
+      const { data } = await batchUpdateTags(ids, batchTagIds, batchTagMode, batchTagFromId);
+      msg.success(data.message);
+      setBatchTagVisible(false);
+      setBatchTagIds([]);
+      setBatchTagFromId(undefined);
+      void loadAccounts();
+    } catch (error: unknown) {
+      msg.error(getErrorMessage(error, '操作失败'));
+    } finally {
+      setBatchTagLoading(false);
+    }
   };
 
   const handleTableChange = (
@@ -795,6 +809,9 @@ const AccountsPage: React.FC = () => {
               { label: '取消手动标', value: '' },
             ]}
           />
+          <Button loading={agChecking} onClick={() => void handleAntigravityCheck()}>
+            检测反重力{selectedRowKeys.length > 0 ? ` ${selectedRowKeys.length}` : ''}
+          </Button>
           <Button disabled={selectedRowKeys.length === 0} onClick={() => void openPullModal()}>
             拉入家庭组{selectedRowKeys.length > 0 ? ` ${selectedRowKeys.length}` : ''}
           </Button>
@@ -1077,6 +1094,8 @@ const AccountsPage: React.FC = () => {
           )}
         </Flex>
       </Modal>
+
+
     </div>
   );
 };
