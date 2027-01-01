@@ -1,4 +1,4 @@
-"""RT 导出三格式: email_rt(邮箱----RT) / json(完整凭证) / rt_only(只RT)。"""
+"""RT 导出四格式: email_rt / email_password_2fa_rt(邮箱----密码----2FA----RT) / json / rt_only。"""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ from models.orm import Account
 from services.operation_log import log_operation
 from services.roles import derive_role
 
-FORMATS = ("email_rt", "json", "rt_only")
+FORMATS = ("email_rt", "email_password_2fa_rt", "json", "rt_only")
 
 
 def _refresh_token(account: Account) -> str:
@@ -42,6 +42,8 @@ def export_rt(fmt: str, *, account_ids=None, group_id=None, role: str = "") -> d
                 continue
             if fmt == "email_rt":
                 lines.append(f"{acc.email}----{rt}")
+            elif fmt == "email_password_2fa_rt":
+                lines.append(f"{acc.email}----{acc.password or ''}----{acc.totp_secret or ''}----{rt}")
             elif fmt == "rt_only":
                 lines.append(rt)
             else:  # json: 一行一个完整凭证 JSON

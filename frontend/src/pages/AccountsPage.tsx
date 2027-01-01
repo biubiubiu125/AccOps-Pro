@@ -976,6 +976,7 @@ const AccountsPage: React.FC = () => {
             <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>格式</Text>
             <Radio.Group value={exportRtFormat} onChange={(e) => setExportRtFormat(e.target.value)}>
               <Radio.Button value="email_rt">邮箱----RT</Radio.Button>
+              <Radio.Button value="email_password_2fa_rt">邮箱----密码----2FA----RT</Radio.Button>
               <Radio.Button value="json">完整JSON</Radio.Button>
               <Radio.Button value="rt_only">只RT</Radio.Button>
             </Radio.Group>

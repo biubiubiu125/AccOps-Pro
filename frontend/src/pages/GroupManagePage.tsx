@@ -431,6 +431,7 @@ const GroupManagePage: React.FC = () => {
       >
         <Radio.Group value={exportFormat} onChange={(e) => setExportFormat(e.target.value)} style={{ marginTop: 16 }}>
           <Radio.Button value="email_rt">邮箱----RT</Radio.Button>
+          <Radio.Button value="email_password_2fa_rt">邮箱----密码----2FA----RT</Radio.Button>
           <Radio.Button value="json">完整JSON</Radio.Button>
           <Radio.Button value="rt_only">只RT</Radio.Button>
         </Radio.Group>

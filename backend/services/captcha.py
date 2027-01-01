@@ -61,11 +61,27 @@ def solve_captcha_if_present(page) -> bool:
     """页面上有图形验证码则打码并提交。返回 True 表示已处理 (不保证通过)。"""
     if not _client_key():
         return False
+    # 同一页面最多尝试 2 次打码, 防挑战循环反复截图
+    try:
+        tried = getattr(page, "_captcha_tried", 0)
+        if tried >= 2:
+            return False
+        page._captcha_tried = tried + 1
+    except Exception:
+        pass
+    # 快速通道: 页面文字没有验证码提示就直接返回, 避免每步扫一遍选择器超时
+    try:
+        body_ele = page.ele("tag:body", timeout=2)
+        text = (body_ele.text if body_ele else "").lower()
+        if "captcha" not in text and "type the text" not in text and "i'm not a robot" not in text:
+            return False
+    except Exception:
+        pass
     info = None
     img_ele = None
     for sel in ("#captchaimg", 'img[src*="captcha"]', 'img[src*="Captcha"]', '[id*="captcha"] img', "canvas"):
         try:
-            candidates = page.eles(sel, timeout=2)
+            candidates = page.eles(sel, timeout=1)
         except Exception:
             candidates = []
         for cand in candidates or []:

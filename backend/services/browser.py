@@ -794,6 +794,12 @@ def login_sync(page, email: str, password: str, totp_secret: str = "",
 
     Returns: True = 登录成功
     """
+    _deadline = time.monotonic() + 300
+    def _timed_out() -> bool:
+        if time.monotonic() > _deadline:
+            _login_ctx.error = "登录超时(超过5分钟)"
+            return True
+        return False
     safe_navigate(page, "https://accounts.google.com/signin", min_wait=1.5)
 
     # 已登录检测: 如果直接跳转到 myaccount 说明已登录
@@ -836,6 +842,8 @@ def login_sync(page, email: str, password: str, totp_secret: str = "",
             _login_ctx.error = f"找不到邮箱输入框: {snippet}" if snippet else "找不到邮箱输入框(页面异常/代理不通?)"
         return False
 
+    if _timed_out():
+        return False
     safe_input(email_input, email, page=page)
     time.sleep(0.5)
     email_next = safe_ele(page, SEL_EMAIL_NEXT, timeout=5)
@@ -852,6 +860,8 @@ def login_sync(page, email: str, password: str, totp_secret: str = "",
     except Exception:
         logger.debug("captcha 处理异常", exc_info=True)
 
+    if _timed_out():
+        return False
     # 密码
     if cancel_token:
         cancel_token.check()
@@ -879,6 +889,13 @@ def login_sync(page, email: str, password: str, totp_secret: str = "",
     except Exception:
         logger.debug("captcha 处理异常", exc_info=True)
 
+    if _timed_out():
+        return False
+    # 密码已改/尝试过多: 直接判失败, 不再反复打码耗时间
+    _cls = _classify_login_failure(page)
+    if "密码错误" in _cls or "尝试过多" in _cls:
+        _login_ctx.error = _cls
+        return False
     # TOTP / 验证挑战: 可能默认手机推送或短信, 切到 Authenticator 输码
     for _ in range(4):
         try:
